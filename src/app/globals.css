@@ -1,0 +1,350 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ============================================================
+   CHIPWAVE design system — retro-futurism, dark, lime accent
+   ============================================================ */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-grotesk);
+  --font-mono: var(--font-plex);
+
+  /* shadcn mapping (single dark theme) */
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* CHIPWAVE palette */
+  --color-canvas: #0A0B10;
+  --color-surface: #101218;
+  --color-raised: #151823;
+  --color-elevated: #1B1F2C;
+  --color-edge: #232838;
+  --color-edge-hi: #2E3447;
+  --color-ink: #EDEDE4;
+  --color-dim: #8A8F9E;
+  --color-faint: #5A5F6E;
+  --color-lime: #C8FF3E;
+  --color-limedim: #7DA022;
+  --color-lav: #A99BFF;
+  --color-cyan: #70E1D0;
+  --color-amber: #FFB454;
+  --color-danger: #FF5D5D;
+  --color-hotdog-red: #D40000;
+  --color-hotdog-yellow: #FFE000;
+
+  --font-display: var(--font-press);
+  --font-ui: var(--font-grotesk);
+  --font-tech: var(--font-plex);
+
+  --radius-cw: 6px;
+}
+
+:root {
+  --radius: 0.375rem;
+  --background: #0A0B10;
+  --foreground: #EDEDE4;
+  --card: #101218;
+  --card-foreground: #EDEDE4;
+  --popover: #151823;
+  --popover-foreground: #EDEDE4;
+  --primary: #C8FF3E;
+  --primary-foreground: #0A0B10;
+  --secondary: #1B1F2C;
+  --secondary-foreground: #EDEDE4;
+  --muted: #1B1F2C;
+  --muted-foreground: #8A8F9E;
+  --accent: #1B1F2C;
+  --accent-foreground: #EDEDE4;
+  --destructive: #FF5D5D;
+  --border: #232838;
+  --input: #232838;
+  --ring: #C8FF3E;
+}
+
+* {
+  border-color: var(--border);
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  background-color: #0A0B10;
+  color: #EDEDE4;
+  font-family: var(--font-grotesk), system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: #C8FF3E;
+  color: #0A0B10;
+}
+
+:focus-visible {
+  outline: 2px solid #C8FF3E;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ---------- micro pixel-grid page texture ---------- */
+.cw-grid-bg {
+  background-image:
+    linear-gradient(rgba(200, 255, 62, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(200, 255, 62, 0.025) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.cw-noise {
+  position: relative;
+}
+.cw-noise::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+}
+
+/* ---------- scanline overlay (for CRT frames, decorative panels) ---------- */
+.cw-scanlines {
+  position: relative;
+}
+.cw-scanlines::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 2px,
+    rgba(0, 0, 0, 0.22) 3px,
+    rgba(0, 0, 0, 0.22) 4px
+  );
+}
+
+/* ---------- marquee ticker ---------- */
+@keyframes cw-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.cw-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: cw-marquee 46s linear infinite;
+}
+.cw-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+/* ---------- blink / status led ---------- */
+@keyframes cw-blink {
+  0%, 60% { opacity: 1; }
+  61%, 100% { opacity: 0.25; }
+}
+.cw-blink { animation: cw-blink 1.2s steps(1) infinite; }
+
+@keyframes cw-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(200, 255, 62, 0.55); }
+  70% { box-shadow: 0 0 0 7px rgba(200, 255, 62, 0); }
+}
+.cw-led-running { animation: cw-pulse 1.6s ease-out infinite; }
+
+/* ---------- phosphor glow text ---------- */
+.cw-glow-lime { text-shadow: 0 0 12px rgba(200, 255, 62, 0.45), 0 0 40px rgba(200, 255, 62, 0.12); }
+.cw-glow-cyan { text-shadow: 0 0 12px rgba(112, 225, 208, 0.4); }
+
+/* ---------- CRT power-on flash ---------- */
+@keyframes cw-power-on {
+  0% { transform: scaleY(0.003) scaleX(0.6); filter: brightness(6); opacity: 0; }
+  22% { transform: scaleY(0.006) scaleX(1); filter: brightness(6); opacity: 1; }
+  45% { transform: scaleY(1) scaleX(1); filter: brightness(2.4); }
+  100% { transform: scaleY(1) scaleX(1); filter: brightness(1); }
+}
+.cw-power-on { animation: cw-power-on 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) both; transform-origin: center; }
+
+/* ---------- VHS rewind effect ---------- */
+@keyframes cw-vhs-jitter {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-1.5px, 1px); }
+  40% { transform: translate(1px, -1px); }
+  60% { transform: translate(-1px, -1.5px); }
+  80% { transform: translate(1.5px, 0.5px); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes cw-vhs-roll {
+  from { background-position-y: 0; }
+  to { background-position-y: 64px; }
+}
+.cw-vhs {
+  animation: cw-vhs-jitter 0.12s steps(2) infinite;
+}
+.cw-vhs::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.05) 0 2px,
+    transparent 2px 6px
+  );
+  animation: cw-vhs-roll 0.35s linear infinite;
+}
+.cw-vhs::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background: linear-gradient(rgba(255, 93, 93, 0.06), rgba(112, 225, 208, 0.06));
+}
+
+/* ---------- register flash on write ---------- */
+@keyframes cw-reg-flash {
+  0% { background-color: rgba(200, 255, 62, 0.55); color: #0A0B10; }
+  100% { background-color: transparent; }
+}
+.cw-reg-flash { animation: cw-reg-flash 0.5s ease-out; }
+
+/* ---------- toast / drawer transitions already via tw-animate ---------- */
+
+/* ---------- pixel crisp rendering ---------- */
+.cw-pixel {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* ---------- custom scrollbars ---------- */
+.cw-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #2E3447 transparent;
+}
+.cw-scroll::-webkit-scrollbar { width: 9px; height: 9px; }
+.cw-scroll::-webkit-scrollbar-track { background: transparent; }
+.cw-scroll::-webkit-scrollbar-thumb {
+  background: #2E3447;
+  border: 2px solid #0A0B10;
+  border-radius: 6px;
+}
+.cw-scroll::-webkit-scrollbar-thumb:hover { background: #3A4258; }
+.cw-scroll::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---------- keypad keys ---------- */
+.cw-key {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  user-select: none;
+  transition: background-color 60ms linear, color 60ms linear, transform 60ms linear;
+}
+.cw-key[data-pressed="true"] {
+  background-color: #C8FF3E !important;
+  color: #0A0B10 !important;
+  transform: translateY(1px);
+}
+
+/* ---------- code editor overlay ---------- */
+.cw-editor-wrap {
+  --cw-code-font: 13px;
+}
+.cw-editor-textarea,
+.cw-editor-highlight,
+.cw-editor-gutter {
+  font-family: var(--font-plex), monospace;
+  font-size: var(--cw-code-font);
+  line-height: 1.55;
+  tab-size: 2;
+}
+.cw-editor-textarea {
+  color: transparent;
+  caret-color: #C8FF3E;
+  background: transparent;
+  resize: none;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.cw-editor-highlight {
+  pointer-events: none;
+  white-space: pre;
+}
+.cw-editor-textarea::selection {
+  background: rgba(200, 255, 62, 0.22);
+  color: transparent;
+}
+
+/* syntax colors */
+.cw-tok-mn { color: #C8FF3E; }
+.cw-tok-reg { color: #70E1D0; }
+.cw-tok-num { color: #FFB454; }
+.cw-tok-label { color: #A99BFF; }
+.cw-tok-comment { color: #5A5F6E; font-style: italic; }
+.cw-tok-directive { color: #FF8AC4; }
+.cw-tok-str { color: #9BE89B; }
+
+/* ---------- boot cursor ---------- */
+@keyframes cw-caret {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.cw-caret { animation: cw-caret 0.9s steps(1) infinite; }
+
+/* ---------- slow boot line typing ---------- */
+@keyframes cw-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.cw-rise { animation: cw-rise 0.35s ease-out both; }
+
+/* ---------- dashed pixel border for dropzone ---------- */
+.cw-dropzone {
+  border: 1.5px dashed #2E3447;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.cw-dropzone[data-drag="true"] {
+  border-color: #C8FF3E;
+  background-color: rgba(200, 255, 62, 0.05);
+}
+
+/* ---------- subtle panel sheen ---------- */
+.cw-panel {
+  background: linear-gradient(180deg, #151823 0%, #101218 100%);
+  border: 1px solid #232838;
+}
+
+/* ---------- reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .cw-marquee-track { animation-duration: 180s; }
+  .cw-blink, .cw-led-running { animation: none; }
+  .cw-power-on { animation-duration: 0.01s; }
+  .cw-vhs, .cw-vhs::before, .cw-vhs::after { animation: none; }
+  .cw-rise { animation-duration: 0.01s; }
+  .cw-reg-flash { animation: none; background-color: rgba(200,255,62,0.12); }
+}
+
+html[data-reduced-motion="true"] * {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

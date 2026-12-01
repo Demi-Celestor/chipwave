@@ -1,0 +1,483 @@
+; ── SNAKE '26 ───────────────────────────────────────────────
+; The flagship CHIPWAVE original. Steer with the classic diamond:
+;   2 = up (key "2")   4 = left (Q)   6 = right (E)   8 = down (S)
+; Eat the diamonds, don't bite yourself, don't kiss the walls.
+; Board: 16x8 cells of 4x4 pixels. Score top-right.
+; Written for CHIPWAVE in 2026.
+;
+; register map:
+;   v0       memory I/O (single-byte loads/stores must use V0)
+;   v1, v2   head cell x / y
+;   v3       direction 0=up 1=right 2=down 3=left
+;   v4       new head cell / temp
+;   v5       body length
+;   v6       food cell
+;   v7       temp
+;   v8       key scratch
+;   v9       scan loop counter
+;   vA, vB   head / tail offsets into the body ring at 0x400
+;   vC, vD   draw coords
+;   vE       flags / sound
+.org 0x200
+start:
+    ; ================= title screen =================
+title:
+    cls
+    ld i, ltr_s
+    ld vC, 8
+    ld vD, 6
+    drw vC, vD, 5
+    ld i, ltr_n
+    ld vC, 17
+    drw vC, vD, 5
+    ld i, ltr_a
+    ld vC, 26
+    drw vC, vD, 5
+    ld i, ltr_k
+    ld vC, 35
+    drw vC, vD, 5
+    ld i, ltr_e
+    ld vC, 44
+    drw vC, vD, 5
+
+title_loop:
+    call toggle_prompt          ; blink the 2 4 6 8 hint
+    ld v2, 20
+    ld dt, v2
+    call poll_wait
+    se vE, 0
+    jp game_init
+    call toggle_prompt
+    ld v2, 20
+    ld dt, v2
+    call poll_wait
+    se vE, 0
+    jp game_init
+    jp title_loop
+
+    ; ================= game =================
+game_init:
+    cls
+    ; body: head (8,4) then (7,4), (6,4) → cells 72, 71, 70
+    ld v0, 72
+    ld i, 0x600
+    ld [i], v0
+    ld v0, 71
+    ld i, 0x601
+    ld [i], v0
+    ld v0, 70
+    ld i, 0x602
+    ld [i], v0
+    ld vA, 0                   ; head offset
+    ld vB, 2                   ; tail offset
+    ld v5, 3                   ; length
+    ld v1, 8
+    ld v2, 4
+    ld v3, 1                   ; moving right
+    ld vC, 72
+    call draw_cell
+    ld vC, 71
+    call draw_cell
+    ld vC, 70
+    call draw_cell
+    call spawn_food
+    ; draw "00" score (apples = length - 3)
+    ld v7, 0
+    ld i, 0x700
+    ld b, v7
+    call draw_score_digits
+
+main_loop:
+    ld v0, 8                   ; pace: a move every 8 frames
+    ld dt, v0
+pace_loop:
+    call read_keys
+    ld v0, dt
+    se v0, 0
+    jp pace_loop
+
+    call new_head              ; v4 = new cell, vE = 1 on wall hit
+    se vE, 0
+    jp die
+    call check_self            ; vE = 1 on self bite
+    se vE, 0
+    jp die
+
+    ld vC, v4
+    se vC, v6                  ; new head on the food cell?
+    jp move_normal
+
+    ; ---- eat: grow, munch, re-score, new food ----
+    add v5, 1
+    ld vC, 127
+    se v5, vC                  ; board full → win
+    jp eat_grow
+    jp win
+eat_grow:
+    ld vC, v6
+    call draw_food             ; XOR-erase the eaten diamond
+    call spawn_food
+    call redraw_score
+    ld vE, 3
+    ld st, vE                  ; munch beep
+    jp advance_head
+
+move_normal:
+    ; erase the tail block and advance the tail pointer
+    ld i, 0x600
+    add i, vB
+    ld v0, [i]
+    ld vC, v0
+    call draw_cell
+    add vB, 1
+    ld vC, 128
+    se vB, vC
+    jp tp_ok
+    ld vB, 0
+tp_ok:
+
+advance_head:
+    add vA, 1
+    ld vC, 128
+    se vA, vC
+    jp hp_ok
+    ld vA, 0
+hp_ok:
+    ld v0, v4
+    ld i, 0x600
+    add i, vA
+    ld [i], v0
+    ; split the cell back into x / y
+    ld v1, v4
+    ld vC, 15
+    and v1, vC
+    ld v2, v4
+    shr v2, v2
+    shr v2, v2
+    shr v2, v2
+    shr v2, v2
+    ld vC, v4
+    call draw_cell
+    jp main_loop
+
+    ; ================= death / win =================
+die:
+    ld vE, 40
+    ld st, vE
+    ld i, dead_spr
+    ld vC, 28
+    ld vD, 12
+    drw vC, vD, 8
+    ld vC, 36
+    drw vC, vD, 8
+    ld v0, k                   ; any fresh key press restarts
+    jp start
+
+win:
+    cls
+    ld i, ltr_w
+    ld vC, 16
+    ld vD, 12
+    drw vC, vD, 5
+    ld i, ltr_i
+    ld vC, 25
+    drw vC, vD, 5
+    ld i, ltr_n
+    ld vC, 34
+    drw vC, vD, 5
+    ld vE, 60
+    ld st, vE
+    ld v0, k
+    jp start
+
+    ; ================= subroutines =================
+
+; wait until dt hits 0 while polling the 4 direction keys.
+; vE = 1 if one was pressed, vE = 0 when the timer runs out.
+poll_wait:
+    ld v0, dt
+    se v0, 0           ; timer done? skip to the clean return
+    jp pw_keys
+    ld vE, 0
+    ret
+pw_keys:
+    ld v8, 2
+    skp v8
+    jp pw4
+    ld vE, 1
+    ret
+pw4:
+    ld v8, 4
+    skp v8
+    jp pw6
+    ld vE, 1
+    ret
+pw6:
+    ld v8, 6
+    skp v8
+    jp pw8
+    ld vE, 1
+    ret
+pw8:
+    ld v8, 8
+    skp v8
+    jp poll_wait       ; keep polling until dt reaches zero
+    ld vE, 1
+    ret
+
+; XOR the 2 4 6 8 hint digits at the bottom of the title.
+toggle_prompt:
+    ld v0, 2
+    ld f, v0
+    ld vC, 22
+    ld vD, 22
+    drw vC, vD, 5
+    ld v0, 4
+    ld f, v0
+    ld vC, 27
+    drw vC, vD, 5
+    ld v0, 6
+    ld f, v0
+    ld vC, 32
+    drw vC, vD, 5
+    ld v0, 8
+    ld f, v0
+    ld vC, 37
+    drw vC, vD, 5
+    ret
+
+; read the 4 direction keys; ignore reversals.
+read_keys:
+    ld v8, 2
+    skp v8
+    jp rk6
+    ld vC, 2                   ; opposite of up is down
+    se v3, vC
+    ld v3, 0
+rk6:
+    ld v8, 6
+    skp v8
+    jp rk8
+    ld vC, 3                   ; opposite of right is left
+    se v3, vC
+    ld v3, 1
+rk8:
+    ld v8, 8
+    skp v8
+    jp rk4
+    ld vC, 0
+    se v3, vC
+    ld v3, 2
+rk4:
+    ld v8, 4
+    skp v8
+    jp rk_done
+    ld vC, 1
+    se v3, vC
+    ld v3, 3
+rk_done:
+    ret
+
+; v4 = new head cell from (v1,v2) and dir v3; vE = 1 on wall death.
+new_head:
+    ld vE, 0
+    ld v4, v1
+    ld v7, v2
+    se v3, 0
+    jp nh_r
+    se v7, 0                   ; up at the top wall?
+    jp nh_up
+    ld vE, 1
+    ret
+nh_up:
+    add v7, 255
+    jp nh_pack
+nh_r:
+    se v3, 1
+    jp nh_d
+    ld vC, 15
+    se v4, vC                  ; right wall?
+    jp nh_r_ok
+    ld vE, 1
+    ret
+nh_r_ok:
+    add v4, 1
+    jp nh_pack
+nh_d:
+    se v3, 2
+    jp nh_l
+    ld vC, 7
+    se v7, vC                  ; floor?
+    jp nh_d_ok
+    ld vE, 1
+    ret
+nh_d_ok:
+    add v7, 1
+    jp nh_pack
+nh_l:
+    se v4, 0
+    jp nh_l_ok
+    ld vE, 1
+    ret
+nh_l_ok:
+    add v4, 255
+nh_pack:
+    shl v7, v7
+    shl v7, v7
+    shl v7, v7
+    shl v7, v7
+    or v4, v7                  ; cell = cy*16 + cx
+    ret
+
+; vE = 1 if the new head cell (v4) is already part of the body.
+; Scans exactly `length` slots from the tail pointer — never the
+; whole ring, so the cost grows with the snake, not the buffer.
+check_self:
+    ld v9, vB
+    ld v7, v5                   ; iterations = body length
+cs_loop:
+    ld i, 0x600
+    add i, v9
+    ld v0, [i]
+    se v0, v4
+    jp cs_next
+    ld vE, 1
+    ret
+cs_next:
+    add v7, 255                 ; remaining--
+    se v7, 0
+    jp cs_inc
+    ld vE, 0                    ; every body cell checked — clear
+    ret
+cs_inc:
+    add v9, 1
+    ld vD, 128                  ; wrap constant — vD is scratch here, NOT the counter
+    se v9, vD
+    jp cs_loop
+    ld v9, 0
+    jp cs_loop
+
+; pick a random free cell for the food, store it in v6 and draw it.
+; Scans exactly `length` occupied slots per candidate.
+spawn_food:
+    rnd v6, 127
+    ld v9, vB
+    ld v7, v5                   ; iterations = body length
+sf_scan:
+    ld i, 0x600
+    add i, v9
+    ld v0, [i]
+    se v0, v6
+    jp sf_next
+    jp spawn_food              ; occupied — roll again
+sf_next:
+    add v7, 255
+    se v7, 0
+    jp sf_inc
+    jp sf_draw
+sf_inc:
+    add v9, 1
+    ld vD, 128                  ; wrap constant — never clobber the v7 counter
+    se v9, vD
+    jp sf_scan
+    ld v9, 0
+    jp sf_scan
+sf_draw:
+    ld vC, v6
+    call draw_food
+    ret
+
+; draw (XOR) a 4x4 block at cell vC.
+draw_cell:
+    ld vD, vC
+    ld v7, 15
+    and vC, v7                 ; cx
+    shr vD, vD
+    shr vD, vD
+    shr vD, vD
+    shr vD, vD                 ; cy
+    shl vC, vC
+    shl vC, vC
+    shl vD, vD
+    shl vD, vD
+    ld i, block_spr
+    drw vC, vD, 4
+    ret
+
+; draw (XOR) the food diamond at cell vC.
+draw_food:
+    ld vD, vC
+    ld v7, 15
+    and vC, v7
+    shr vD, vD
+    shr vD, vD
+    shr vD, vD
+    shr vD, vD
+    shl vC, vC
+    shl vC, vC
+    shl vD, vD
+    shl vD, vD
+    ld i, food_spr
+    drw vC, vD, 4
+    ret
+
+; score shown = length - 3 (apples eaten), two digits top-right.
+erase_score_digits:
+    ld i, 0x701
+    ld v0, [i]
+    ld f, v0
+    ld vC, 54
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x702
+    ld v0, [i]
+    ld f, v0
+    ld vC, 58
+    drw vC, vD, 5
+    ret
+
+draw_score_digits:
+    ld i, 0x701
+    ld v0, [i]
+    ld f, v0
+    ld vC, 54
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x702
+    ld v0, [i]
+    ld f, v0
+    ld vC, 58
+    drw vC, vD, 5
+    ret
+
+redraw_score:
+    call erase_score_digits
+    ld v7, v5
+    add v7, 253                ; - 3
+    ld i, 0x700
+    ld b, v7
+    call draw_score_digits
+    ret
+
+    ; ================= data =================
+block_spr:
+    .byte 0xF0, 0xF0, 0xF0, 0xF0
+food_spr:
+    .byte %01100000, %10010000, %10010000, %01100000
+dead_spr:
+    .byte %11000011, %01100110, %00111100, %00011000
+    .byte %00011000, %00111100, %01100110, %11000011
+ltr_s:
+    .byte %01110000, %10000000, %01110000, %00010000, %01110000
+ltr_n:
+    .byte %10001000, %11001000, %10101000, %10011000, %10001000
+ltr_a:
+    .byte %01110000, %10001000, %11111000, %10001000, %10001000
+ltr_k:
+    .byte %10001000, %10010000, %11100000, %10010000, %10001000
+ltr_e:
+    .byte %11111000, %10000000, %11110000, %10000000, %11111000
+ltr_w:
+    .byte %10001000, %10001000, %10001000, %10101000, %01010000
+ltr_i:
+    .byte %11111000, %00100000, %00100000, %00100000, %11111000

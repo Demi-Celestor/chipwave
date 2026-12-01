@@ -1,0 +1,487 @@
+; ── PONG '26 ─────────────────────────────────────────────────
+; You, the machine, and a dashed line. First to seven points.
+; Your paddle answers at the full 60 Hz; the CPU's only thinks
+; every other frame — which sounds generous until you meet an
+; angled shot. Return position bends the ball; every serve
+; direction comes off the RND instruction. CHIPWAVE 2026.
+;
+;   paddles 2 wide, 8 tall: player x=2 (keys 2 up / 8 down),
+;           cpu x=60, half-frame AI tracking bally-3, clamp 0..24
+;   ball    2x2, dx/dy each 1 or 255, bounces off return thirds
+;   memory  0x600 AI parity   0x710 player score digit
+;           0x711 cpu score digit
+;   regs    v0 memory I/O     v1 player y     v2 cpu y
+;           v3 ball x         v4 ball y       v5 dx      v6 dy
+;           v7 player score   v8 cpu score    v9 flag/scratch
+;           vC, vD coords     vE temp
+.org 0x200
+start:
+    ; ================= title =================
+title:
+    cls
+    ld i, ltr_p
+    ld vC, 16
+    ld vD, 6
+    drw vC, vD, 5
+    ld i, ltr_o
+    ld vC, 25
+    drw vC, vD, 5
+    ld i, ltr_n
+    ld vC, 34
+    drw vC, vD, 5
+    ld i, ltr_g
+    ld vC, 43
+    drw vC, vD, 5
+
+title_loop:
+    call toggle_prompt          ; blink the "2 8" hint
+    ld v2, 20
+    ld dt, v2
+    call poll_wait
+    se vE, 0
+    jp game_init
+    call toggle_prompt
+    ld v2, 20
+    ld dt, v2
+    call poll_wait
+    se vE, 0
+    jp game_init
+    jp title_loop
+
+    ; ================= game =================
+game_init:
+    cls
+    ld v1, 12                   ; player paddle top
+    ld v2, 12                   ; cpu paddle top
+    ld v7, 0                    ; player score
+    ld v8, 0                    ; cpu score
+    ld v0, 0
+    ld i, 0x600                 ; AI parity = 0
+    ld [i], v0
+    ; centre line of dashes
+    ld vE, 0
+cl_loop:
+    ld i, dash_spr
+    ld vC, 31
+    ld vD, vE
+    drw vC, vD, 2
+    add vE, 4
+    ld vC, 32
+    sne vE, vC
+    jp cl_done
+    jp cl_loop
+cl_done:
+    ; paddles + "0 0" scoreboard (screen is blank — draw, no erase)
+    call toggle_player
+    call toggle_cpu
+    ld v0, v7
+    ld i, 0x710
+    ld [i], v0
+    ld f, v0
+    ld vC, 26
+    ld vD, 0
+    drw vC, vD, 5
+    ld v0, v8
+    ld i, 0x711
+    ld [i], v0
+    ld f, v0
+    ld vC, 34
+    drw vC, vD, 5
+    ; first serve toward the player
+    ld v9, 255
+    call serve
+
+main:
+    ; ---- pace: one iteration per 60 Hz frame ----
+    ld vE, 1
+    ld dt, vE
+    pace:
+    ld vE, dt
+    se vE, 0
+    jp pace
+
+    ; ---- AI pacing parity ----
+    ld i, 0x600
+    ld v0, [i]
+    ld vE, 1
+    xor v0, vE
+    ld [i], v0
+
+    ; ---- input: player up (key 2) ----
+    ld vE, 2
+    skp vE
+    jp try_down
+    ld vE, 0
+    sne v1, vE                  ; at the top already?
+    jp try_down
+    call toggle_player
+    add v1, 255
+    call toggle_player
+try_down:
+    ; ---- input: player down (key 8) ----
+    ld vE, 8
+    skp vE
+    jp ai_gate
+    ld vE, 23
+    sub vE, v1                  ; VF=1 iff player y <= 23
+    ld vE, 1
+    se vf, vE
+    jp ai_gate
+    call toggle_player
+    add v1, 1
+    call toggle_player
+
+ai_gate:
+    ; ---- cpu brain on alternate frames ----
+    ld i, 0x600
+    ld v0, [i]
+    ld vE, 1
+    sne v0, vE
+    call cpu_ai
+
+    ; ---- ball: erase, move, walls ----
+    ld i, ball_spr
+    drw v3, v4, 2
+    add v3, v5
+    add v4, v6
+    ld vE, 0
+    se v4, vE                   ; top wall
+    jp chk_bot
+    ld v6, 1
+chk_bot:
+    ld vE, 30
+    se v4, vE                   ; bottom wall
+    jp chk_pp
+    ld v6, 255
+
+    ; ---- player paddle bounce (moving left, at x=4) ----
+chk_pp:
+    ld vE, 255
+    se v5, vE
+    jp chk_cp
+    ld vE, 4
+    se v3, vE
+    jp chk_cp
+    ld vE, v1
+    add vE, 255                 ; player y - 1
+    ld vC, v4
+    sub vC, vE                  ; ball y - (py-1); VF=1 iff in range
+    ld vD, 1
+    se vf, vD
+    jp chk_cp
+    ld vE, v1
+    add vE, 8
+    sub vE, v4                  ; VF=1 iff py+8 >= y
+    ld vD, 1
+    se vf, vD
+    jp chk_cp
+    ld v5, 1                    ; bounce right
+    ld vE, 2
+    sub vE, vC                  ; VF=1 iff vC <= 2 → top third
+    ld vD, 1
+    se vf, vD
+    jp pp_mid
+    ld v6, 255
+    jp chk_cp
+pp_mid:
+    ld vE, 5
+    sub vE, vC                  ; VF=1 iff vC <= 5 → middle keeps dy
+    ld vD, 1
+    sne vf, vD
+    jp chk_cp
+    ld v6, 1
+
+    ; ---- cpu paddle bounce (moving right, at x=58) ----
+chk_cp:
+    ld vE, 1
+    se v5, vE
+    jp chk_score
+    ld vE, 58
+    se v3, vE
+    jp chk_score
+    ld vE, v2
+    add vE, 255
+    ld vC, v4
+    sub vC, vE
+    ld vD, 1
+    se vf, vD
+    jp chk_score
+    ld vE, v2
+    add vE, 8
+    sub vE, v4
+    ld vD, 1
+    se vf, vD
+    jp chk_score
+    ld v5, 255                   ; bounce left
+    ld vE, 2
+    sub vE, vC
+    ld vD, 1
+    se vf, vD
+    jp cp_mid
+    ld v6, 255
+    jp chk_score
+cp_mid:
+    ld vE, 5
+    sub vE, vC
+    ld vD, 1
+    sne vf, vD
+    jp chk_score
+    ld v6, 1
+
+    ; ---- scoring ----
+chk_score:
+    ld vE, 0
+    se v3, vE                   ; ball reached the left edge
+    jp chk_ps2
+    call cpu_point
+    ld vE, 2
+    sne v9, vE
+    jp cpu_won
+    jp main
+chk_ps2:
+    ld vE, 62
+    se v3, vE                   ; ball reached the right edge
+    jp draw_ball
+    call player_point
+    ld vE, 1
+    sne v9, vE
+    jp player_won
+    jp main
+
+draw_ball:
+    ld i, ball_spr
+    drw v3, v4, 2
+    jp main
+
+    ; ================= match end =================
+player_won:
+    cls
+    ld i, ltr_w
+    ld vC, 16
+    ld vD, 13
+    drw vC, vD, 5
+    ld i, ltr_i2
+    ld vC, 25
+    drw vC, vD, 5
+    ld i, ltr_n
+    ld vC, 34
+    drw vC, vD, 5
+    ld vE, 60
+    ld st, vE
+    ld v0, k                    ; any fresh key restarts
+    jp start
+
+cpu_won:
+    cls
+    ld i, ltr_l
+    ld vC, 8
+    ld vD, 13
+    drw vC, vD, 5
+    ld i, ltr_o
+    ld vC, 17
+    drw vC, vD, 5
+    ld i, ltr_s
+    ld vC, 26
+    drw vC, vD, 5
+    ld i, ltr_e2
+    ld vC, 35
+    drw vC, vD, 5
+    ld vE, 60
+    ld st, vE
+    ld v0, k
+    jp start
+
+    ; ================= subroutines =================
+
+; vE = 1 if key 2 or 8 is pressed; vE = 0 when the timer runs out.
+poll_wait:
+    ld v0, dt
+    se v0, 0
+    jp pw_keys
+    ld vE, 0
+    ret
+pw_keys:
+    ld vE, 2
+    skp vE
+    jp pw8
+    ld vE, 1
+    ret
+pw8:
+    ld vE, 8
+    skp vE
+    jp poll_wait
+    ld vE, 1
+    ret
+
+; XOR the "2 8" hint digits under the title.
+toggle_prompt:
+    ld v0, 2
+    ld f, v0
+    ld vC, 27
+    ld vD, 22
+    drw vC, vD, 5
+    ld v0, 8
+    ld f, v0
+    ld vC, 32
+    drw vC, vD, 5
+    ret
+
+; Serve from centre toward v9 (1 = right, 255 = left), random dy.
+serve:
+    ld v3, 30
+    ld v4, 15
+    ld v5, v9
+    rnd v6, 1
+    ld vE, 0
+    sne v6, vE
+    ld v6, 255
+    ld i, ball_spr
+    drw v3, v4, 2
+    ret
+
+; Player scored a point. v9 = 0 to play on, 1 if the match is won.
+player_point:
+    ld v9, 0
+    add v7, 1
+    call redraw_scores
+    ld vE, 2
+    ld st, vE
+    ld vE, 7
+    se v7, vE
+    jp pp_serve
+    ld v9, 1
+    ret
+pp_serve:
+    ld vE, 40
+    ld dt, vE
+pp_wait:
+    ld vE, dt
+    se vE, 0
+    jp pp_wait
+    ld v9, 255                  ; next serve toward the player
+    call serve
+    ret
+
+; CPU scored a point. v9 = 0 to play on, 2 if the match is won.
+cpu_point:
+    ld v9, 0
+    add v8, 1
+    call redraw_scores
+    ld vE, 2
+    ld st, vE
+    ld vE, 7
+    se v8, vE
+    jp cp_serve
+    ld v9, 2
+    ret
+cp_serve:
+    ld vE, 40
+    ld dt, vE
+cp_wait:
+    ld vE, dt
+    se vE, 0
+    jp cp_wait
+    ld v9, 1                    ; next serve toward the cpu
+    call serve
+    ret
+
+; CPU paddle tracks the ball at half frame rate, clamped 0..24.
+cpu_ai:
+    ld v9, v4
+    add v9, 253                 ; target = ball y - 3
+    ld vE, 200
+    sub vE, v9                  ; VF=1 unless the target wrapped
+    ld vD, 1
+    se vf, vD
+    ld v9, 0                    ; wrapped (ball near the top) → 0
+    ld vE, v9
+    ld vD, v2
+    sub vE, vD                  ; target - cpu y; VF=1 iff target >= cpu
+    ld vD, 1
+    se vf, vD
+    jp ai_up
+    ; move down if there is room
+    ld vE, 23
+    sub vE, v2                  ; VF=1 iff cpu y <= 23
+    ld vD, 1
+    se vf, vD
+    ret
+    call toggle_cpu
+    add v2, 1
+    call toggle_cpu
+    ret
+ai_up:
+    ld vE, 0
+    sne v2, vE                  ; already at the top?
+    ret
+    call toggle_cpu
+    add v2, 255
+    call toggle_cpu
+    ret
+
+; XOR the paddles.
+toggle_player:
+    ld i, pad_spr
+    ld vC, 2
+    ld vD, v1
+    drw vC, vD, 8
+    ret
+toggle_cpu:
+    ld i, pad_spr
+    ld vC, 60
+    ld vD, v2
+    drw vC, vD, 8
+    ret
+
+; Scoreboard: erase both digits, store, redraw.
+redraw_scores:
+    ld i, 0x710
+    ld v0, [i]
+    ld f, v0
+    ld vC, 26
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x711
+    ld v0, [i]
+    ld f, v0
+    ld vC, 34
+    drw vC, vD, 5
+    ld v0, v7
+    ld i, 0x710
+    ld [i], v0
+    ld f, v0
+    ld vC, 26
+    drw vC, vD, 5
+    ld v0, v8
+    ld i, 0x711
+    ld [i], v0
+    ld f, v0
+    ld vC, 34
+    drw vC, vD, 5
+    ret
+
+    ; ================= data =================
+ball_spr:
+    .byte 0xC0, 0xC0
+pad_spr:
+    .byte 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0, 0xC0
+dash_spr:
+    .byte 0xC0, 0xC0
+ltr_p:
+    .byte %11110000, %10001000, %11110000, %10000000, %10000000
+ltr_o:
+    .byte %01110000, %10001000, %10001000, %10001000, %01110000
+ltr_n:
+    .byte %10001000, %11001000, %10101000, %10011000, %10001000
+ltr_g:
+    .byte %01110000, %10000000, %10111000, %10001000, %01110000
+ltr_w:
+    .byte %10001000, %10001000, %10101000, %10101000, %01010000
+ltr_i2:
+    .byte %11111000, %00100000, %00100000, %00100000, %11111000
+ltr_l:
+    .byte %10000000, %10000000, %10000000, %10000000, %11110000
+ltr_s:
+    .byte %01110000, %10000000, %01110000, %00010000, %01110000
+ltr_e2:
+    .byte %11111000, %10000000, %11110000, %10000000, %11111000

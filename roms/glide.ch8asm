@@ -1,0 +1,392 @@
+; ── GLIDE ────────────────────────────────────────────────────
+; The flappy formula, distilled to pure CHIP-8. One button: key 5.
+; Every pipe gap is rolled fresh from RND, gravity is one ADD.
+; Tap the screen (or press W / key 5) to flap. Written for
+; CHIPWAVE in 2026.
+;
+;   board    64x32, bird fixed at x=12, pipes scroll left
+;   pipes    3 slots, width 4, spacing 28, gap 10 tall
+;   memory   0x500-0x502  slot x        (0-63)
+;            0x510-0x512  slot gap top  (3-18)
+;            0x600        previous flap-key state (edge detect)
+;            0x700        BCD score buffer
+;   regs     v0  memory I/O only (single-byte load/store)
+;            v1  bird y          v2  bird vy
+;            v3  score           v4  scratch
+;            v5  scratch         v6  scratch
+;            v7  key scratch     v8  slot index (0-2)
+;            v9  loop counter    vA  pipe x      vB  pipe gap top
+;            vC, vD  draw coords vE  temp/beep
+.org 0x200
+start:
+    ; ================= title =================
+title:
+    cls
+    ld i, ltr_g
+    ld vC, 8
+    ld vD, 6
+    drw vC, vD, 5
+    ld i, ltr_l
+    ld vC, 17
+    drw vC, vD, 5
+    ld i, ltr_i
+    ld vC, 26
+    drw vC, vD, 5
+    ld i, ltr_d
+    ld vC, 35
+    drw vC, vD, 5
+    ld i, ltr_e
+    ld vC, 44
+    drw vC, vD, 5
+
+title_loop:
+    call toggle_prompt          ; blink the "5" hint
+    ld v2, 20
+    ld dt, v2
+    call poll_wait
+    se vE, 0
+    jp game_init
+    call toggle_prompt
+    ld v2, 20
+    ld dt, v2
+    call poll_wait
+    se vE, 0
+    jp game_init
+    jp title_loop
+
+    ; ================= game =================
+game_init:
+    cls
+    ld v1, 14                   ; bird y
+    ld v2, 0                    ; vy
+    ld v3, 0                    ; score
+    ld v4, 0
+    ld v6, 0                    ; death flag
+    ld i, 0x600                 ; previous key state = up
+    ld [i], v4
+    ; three pipes at x = 3, 31, 59 with random gaps
+    ld v8, 0
+    ld vA, 3
+gi_slots:
+    ld i, 0x500
+    add i, v8
+    ld v0, vA
+    ld [i], v0
+    rnd v0, 16                  ; gap top 3..18
+    add v0, 3
+    ld i, 0x510
+    add i, v8
+    ld [i], v0
+    add vA, 28
+    add v8, 1
+    ld v4, 3
+    sne v8, v4
+    jp gi_draw
+    jp gi_slots
+gi_draw:
+    ; draw the three pipes + the bird + "00"
+    ld v8, 0
+gid_loop:
+    ld i, 0x500
+    add i, v8
+    ld v0, [i]
+    ld vC, v0
+    ld i, 0x510
+    add i, v8
+    ld v0, [i]
+    ld vD, v0
+    call draw_pipe
+    add v8, 1
+    ld v4, 3
+    sne v8, v4
+    jp gid_done
+    jp gid_loop
+gid_done:
+    ld i, bird_spr
+    ld vC, 12
+    drw vC, v1, 3
+    ld v4, 0
+    ld i, 0x700
+    ld b, v4
+    call draw_score_digits
+
+main:
+    ; ---- pace: one iteration per 60 Hz frame ----
+    ld v4, 1
+    ld dt, v4
+    pace:
+    ld v4, dt
+    se v4, 0
+    jp pace
+
+    ; ---- input: flap on a fresh key-5 press ----
+    ld v7, 5
+    skp v7
+    jp flap_release
+    ; key is down — flap only if it was up last frame
+    ld i, 0x600
+    ld v0, [i]
+    ld v4, 1
+    se v0, v4                    ; previously up → flap
+    ld v2, 254                   ; vy = -2
+    ld v0, 1
+    ld i, 0x600
+    ld [i], v0
+    jp physics
+flap_release:
+    ld v0, 0
+    ld i, 0x600
+    ld [i], v0
+
+physics:
+    ; gravity + terminal velocity
+    add v2, 1
+    ld v4, 3
+    sne v2, v4
+    ld v2, 2
+
+    ; erase the bird at its old y
+    ld i, bird_spr
+    ld vC, 12
+    drw vC, v1, 3
+
+    ; move
+    add v1, v2
+
+    ; ceiling / floor: y > 29 is death (255-wrap from flying too
+    ; high lands here too — don't kiss the sky)
+    ld v4, 29
+    sub v4, v1
+    ld v5, 1
+    se vf, v5
+    jp die
+
+    ; pipes: move, score, collide (v6 = 1 on collision)
+    ld v6, 0
+    call update_pipes
+    ld v4, 1
+    sne v6, v4
+    jp die
+
+    ; draw the bird at its new y
+    ld i, bird_spr
+    ld vC, 12
+    drw vC, v1, 3
+
+    jp main
+
+    ; ================= death =================
+die:
+    ld vE, 40
+    ld st, vE
+    ld i, dead_spr
+    ld vC, 28
+    ld vD, 12
+    drw vC, vD, 8
+    ld vC, 36
+    drw vC, vD, 8
+    ld v0, k                    ; any fresh key press restarts
+    jp start
+
+    ; ================= subroutines =================
+
+; vE = 1 if key 5 is pressed, vE = 0 when the timer runs out.
+poll_wait:
+    ld v0, dt
+    se v0, 0
+    jp pw_keys
+    ld vE, 0
+    ret
+pw_keys:
+    ld v7, 5
+    skp v7
+    jp poll_wait
+    ld vE, 1
+    ret
+
+; XOR the "5" hint glyph under the title.
+toggle_prompt:
+    ld v0, 5
+    ld f, v0
+    ld vC, 29
+    ld vD, 22
+    drw vC, vD, 5
+    ret
+
+; Move all three pipe slots left, respawn wrapped ones with a fresh
+; random gap, score passed pipes, and collide with the bird (v1).
+update_pipes:
+    ld v8, 0
+up_loop:
+    ; load slot
+    ld i, 0x500
+    add i, v8
+    ld v0, [i]
+    ld vA, v0
+    ld i, 0x510
+    add i, v8
+    ld v0, [i]
+    ld vB, v0
+
+    ; erase at the old x
+    ld vC, vA
+    ld vD, vB
+    call draw_pipe
+
+    ; scroll left
+    add vA, 255
+
+    ; wrapped past the left edge → respawn at 59 with a new gap
+    ld v4, 255
+    se vA, v4
+    jp up_moved
+    ld vA, 59
+    rnd v0, 16
+    add v0, 3
+    ld vB, v0
+up_moved:
+
+    ; fully passed the bird (bird spans x 12..14) → score
+    ld v4, 8
+    se vA, v4
+    jp up_noscore
+    add v3, 1
+    ld vE, 1
+    ld st, vE
+    call redraw_score
+up_noscore:
+
+    ; collide? only while overlapping the bird's column (x 9..14)
+    ld v4, vA
+    ld v5, 9
+    sub v4, v5
+    ld v5, 1
+    se vf, v5
+    jp up_safe                   ; x < 9
+    ld v4, 14
+    sub v4, vA
+    ld v5, 1
+    se vf, v5
+    jp up_safe                   ; x > 14
+    ; bird top above the gap?
+    ld v4, v1
+    sub v4, vB
+    ld v5, 1
+    se vf, v5
+    jp up_dead                   ; y < gap top
+    ; bird bottom below the gap? (gap is 10 tall, bird 3)
+    ld v4, vB
+    add v4, 7
+    sub v4, v1
+    ld v5, 1
+    se vf, v5
+    jp up_dead                   ; y > gap top + 7
+up_safe:
+
+    ; draw at the new x and store the slot back
+    ld vC, vA
+    ld vD, vB
+    call draw_pipe
+    ld v0, vA
+    ld i, 0x500
+    add i, v8
+    ld [i], v0
+    ld v0, vB
+    ld i, 0x510
+    add i, v8
+    ld [i], v0
+
+    add v8, 1
+    ld v4, 3
+    sne v8, v4
+    jp up_done
+    jp up_loop
+up_dead:
+    ; death mid-slot: put the pipe back on screen before returning
+    ld v6, 1
+    ld vC, vA
+    ld vD, vB
+    call draw_pipe
+up_done:
+    ret
+
+; Draw (XOR) the pipe at column vC with its gap top at vD:
+; a full 4-wide column of 8-row chunks, then the gap carved out.
+draw_pipe:
+    ld i, col8
+    ld vE, 0
+dp_col:
+    drw vC, vE, 8
+    add vE, 8
+    ld v4, 32
+    sne vE, v4
+    jp dp_gap                    ; column complete → carve the gap
+    jp dp_col
+dp_gap:
+    ld i, col2
+    ld vE, vD
+    ld v9, 5
+dp_gap_loop:
+    drw vC, vE, 2
+    add vE, 2
+    add v9, 255
+    se v9, 0
+    jp dp_gap_loop
+    ret
+
+; Score (v3) as two digits, top-right.
+redraw_score:
+    call erase_score_digits
+    ld i, 0x700
+    ld b, v3
+    call draw_score_digits
+    ret
+
+erase_score_digits:
+    ld i, 0x701
+    ld v0, [i]
+    ld f, v0
+    ld vC, 54
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x702
+    ld v0, [i]
+    ld f, v0
+    ld vC, 58
+    drw vC, vD, 5
+    ret
+
+draw_score_digits:
+    ld i, 0x701
+    ld v0, [i]
+    ld f, v0
+    ld vC, 54
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x702
+    ld v0, [i]
+    ld f, v0
+    ld vC, 58
+    drw vC, vD, 5
+    ret
+
+    ; ================= data =================
+bird_spr:
+    .byte %01000000, %11100000, %01000000
+col8:
+    .byte 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0, 0xF0
+col2:
+    .byte 0xF0, 0xF0
+dead_spr:
+    .byte %11000011, %01100110, %00111100, %00011000
+    .byte %00011000, %00111100, %01100110, %11000011
+ltr_g:
+    .byte %01110000, %10000000, %10111000, %10001000, %01110000
+ltr_l:
+    .byte %10000000, %10000000, %10000000, %10000000, %11110000
+ltr_i:
+    .byte %11111000, %00100000, %00100000, %00100000, %11111000
+ltr_d:
+    .byte %11110000, %10001000, %10001000, %10001000, %11110000
+ltr_e:
+    .byte %11111000, %10000000, %11110000, %10000000, %11111000

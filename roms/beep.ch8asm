@@ -1,0 +1,34 @@
+; ── BEEPER ──────────────────────────────────────────────────
+; The sound timer is a square-wave buzzer. Three tones and a
+; blinking tick, then a long farewell. CHIPWAVE 2026.
+.org 0x200
+start:
+    cls
+    ld i, tick
+    ld v1, 28
+    ld v2, 15
+
+    drw v1, v2, 1       ; tick ON
+    ld v0, 9
+    ld st, v0           ; note 1
+    ld dt, v0
+w1: ld v3, dt
+    se v3, 0
+    jp w1
+
+    drw v1, v2, 1       ; tick OFF
+    ld v0, 9
+    ld st, v0           ; note 2
+    ld dt, v0
+    drw v1, v2, 1       ; tick ON
+w2: ld v3, dt
+    se v3, 0
+    jp w2
+
+    ld v0, 20
+    ld st, v0           ; long final note
+hang:
+    jp hang
+
+tick:
+    .byte 0xFF

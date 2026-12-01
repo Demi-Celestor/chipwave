@@ -1,0 +1,277 @@
+; ── KEEP-UP ─────────────────────────────────────────────────
+; CHIPWAVE original arcade. Move the paddle with Q (key 4) and
+; E (key 6). Keep the ball alive. Every bounce scores. Written
+; for CHIPWAVE in 2026.
+;
+;   v0,v1  ball x/y      v2,v3  ball dx/dy
+;   v8     paddle x      v9     score (bounces)
+.org 0x200
+start:
+    ; ================= title =================
+title:
+    cls
+    ld i, ltr_k
+    ld vC, 14
+    ld vD, 6
+    drw vC, vD, 5
+    ld i, ltr_e
+    ld vC, 19
+    drw vC, vD, 5
+    ld i, ltr_e2
+    ld vC, 24
+    drw vC, vD, 5
+    ld i, ltr_p
+    ld vC, 29
+    drw vC, vD, 5
+    ld i, ltr_u
+    ld vC, 34
+    drw vC, vD, 5
+    ld i, ltr_p
+    ld vC, 39
+    drw vC, vD, 5
+
+title_loop:
+    call toggle_prompt          ; blink the 4 6 hint
+    ld v4, 20
+    ld dt, v4
+    call poll_wait
+    se vE, 0
+    jp game_init
+    call toggle_prompt
+    ld v4, 20
+    ld dt, v4
+    call poll_wait
+    se vE, 0
+    jp game_init
+    jp title_loop
+
+    ; ================= game =================
+game_init:
+    cls
+    ld v8, 24                   ; paddle x
+    ld v9, 0
+    ; score first: its draw routine uses v0 as the memory-I/O register,
+    ; so the ball position must be set AFTER it (v0 is the ball x)
+    ld v7, 0
+    ld i, 0x500
+    ld b, v7
+    call draw_score_digits
+    rnd v2, 1                   ; dx: random serve direction
+    ld vE, 0
+    sne v2, vE
+    ld v2, 255
+    ld v0, 30                   ; ball x
+    ld v1, 4                    ; ball y
+    ld v3, 1                    ; dy (falling toward the player)
+    call toggle_paddle
+    call toggle_ball
+
+main:
+    ; ---- input: move the paddle ----
+    ld vA, 4
+    skp vA
+    jp try_r
+    ld vA, v8
+    se vA, 0
+    jp pad_left
+    jp ball_phase
+pad_left:
+    call toggle_paddle
+    add v8, 254
+    call toggle_paddle
+    jp ball_phase
+try_r:
+    ld vA, 6
+    skp vA
+    jp ball_phase
+    ld vA, v8
+    se vA, 48                   ; right wall (64 - 16)
+    jp pad_right
+    jp ball_phase
+pad_right:
+    call toggle_paddle
+    add v8, 2
+    call toggle_paddle
+
+ball_phase:
+    ld vA, 1                    ; 60 Hz
+    ld dt, vA
+pace:
+    ld vA, dt
+    se vA, 0
+    jp pace
+
+    call toggle_ball            ; erase
+
+    ld vA, v0                   ; left wall?
+    se vA, 0
+    jp chk_rx
+    ld v2, 1
+chk_rx:
+    ld vA, v0                   ; right wall (64-4)?
+    se vA, 60
+    jp chk_ceil
+    ld v2, 255
+chk_ceil:
+    ld vA, v1                   ; ceiling?
+    se vA, 0
+    jp chk_paddle
+    ld v3, 1
+chk_paddle:
+    ld vA, v1                   ; reached the paddle row?
+    se vA, 24
+    jp do_move
+    ld vA, 1
+    sne v3, vA                  ; falling (dy = +1)? then check the paddle
+    call paddle_check
+do_move:
+    add v0, v2
+    add v1, v3
+    ld vA, v1                   ; fell off the bottom?
+    se vA, 29
+    jp draw_ball
+    jp die
+draw_ball:
+    call toggle_ball
+    jp main
+
+die:
+    ld vE, 40
+    ld st, vE
+    ld i, dead_spr
+    ld vC, 28
+    ld vD, 12
+    drw vC, vD, 8
+    ld vC, 36
+    drw vC, vD, 8
+    ld v0, k
+    jp start
+
+    ; ================= subroutines =================
+
+; vE = 1 if key 4 or 6 is pressed; vE = 0 when dt runs out.
+poll_wait:
+    ld v0, dt
+    se v0, 0           ; timer done? clean return
+    jp pw_keys
+    ld vE, 0
+    ret
+pw_keys:
+    ld vA, 4
+    skp vA
+    jp pw6
+    ld vE, 1
+    ret
+pw6:
+    ld vA, 6
+    skp vA
+    jp poll_wait       ; keep polling until dt reaches zero
+    ld vE, 1
+    ret
+
+; XOR the "4 6" hint digits.
+toggle_prompt:
+    ld v0, 4
+    ld f, v0
+    ld vC, 26
+    ld vD, 22
+    drw vC, vD, 5
+    ld v0, 6
+    ld f, v0
+    ld vC, 31
+    drw vC, vD, 5
+    ret
+
+; bounce check when the ball reaches the paddle row while falling.
+; hit zone: paddle x .. paddle x + 16 (one pixel generous).
+paddle_check:
+    ld vB, v0
+    sub vB, v8                  ; x - px; VF = 0 when x < px
+    ld vC, 0
+    se vf, vC                   ; VF == 0 → to the left of the paddle
+    jp pc_hi
+    ret
+pc_hi:
+    ld vC, 16
+    sub vC, vB                  ; VF = 1 iff x - px <= 16
+    ld vB, 1
+    se vf, vB                   ; VF == 1 → hit
+    ret
+    ; bounce!
+    ld v3, 255
+    add v9, 1
+    call redraw_score
+    ld vE, 2
+    ld st, vE
+    ret
+
+toggle_paddle:
+    ld i, pad_spr
+    ld vC, v8
+    ld vD, 28
+    drw vC, vD, 2
+    ld vC, v8
+    add vC, 8
+    drw vC, vD, 2
+    ret
+
+toggle_ball:
+    ld i, ball_spr
+    drw v0, v1, 4
+    ret
+
+erase_score_digits:
+    ld i, 0x501
+    ld v0, [i]
+    ld f, v0
+    ld vC, 54
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x502
+    ld v0, [i]
+    ld f, v0
+    ld vC, 58
+    drw vC, vD, 5
+    ret
+
+draw_score_digits:
+    ld i, 0x501
+    ld v0, [i]
+    ld f, v0
+    ld vC, 54
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x502
+    ld v0, [i]
+    ld f, v0
+    ld vC, 58
+    drw vC, vD, 5
+    ret
+
+redraw_score:
+    ld v6, v0                   ; preserve the ball x: v0 doubles as the
+    call erase_score_digits     ; memory-I/O register inside these routines
+    ld i, 0x500
+    ld b, v9
+    call draw_score_digits
+    ld v0, v6
+    ret
+
+    ; ================= data =================
+pad_spr:
+    .byte 0xFF, 0xFF
+ball_spr:
+    .byte %01100000, %11110000, %11110000, %01100000
+dead_spr:
+    .byte %11000011, %01100110, %00111100, %00011000
+    .byte %00011000, %00111100, %01100110, %11000011
+ltr_k:
+    .byte %10001000, %10010000, %11100000, %10010000, %10001000
+ltr_e:
+    .byte %11111000, %10000000, %11110000, %10000000, %11111000
+ltr_e2:
+    .byte %11111000, %10000000, %11110000, %10000000, %11111000
+ltr_p:
+    .byte %11110000, %10001000, %11110000, %10000000, %10000000
+ltr_u:
+    .byte %10001000, %10001000, %10001000, %10001000, %01110000

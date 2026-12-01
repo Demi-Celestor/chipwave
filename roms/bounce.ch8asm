@@ -1,0 +1,53 @@
+; ── BOUNCE ──────────────────────────────────────────────────
+; One ball, four walls, velocity registers. Physics in thirty
+; instructions. Written for CHIPWAVE in 2026.
+.org 0x200
+start:
+    cls
+    ld v0, 28           ; x
+    ld v1, 12           ; y
+    ld v2, 1            ; dx
+    ld v3, 1            ; dy
+    ld i, ball
+    drw v0, v1, 4
+loop:
+    ld v4, 1            ; 60 Hz pacing via the delay timer
+    ld dt, v4
+pace:
+    ld v4, dt
+    se v4, 0
+    jp pace
+
+    ld i, ball
+    drw v0, v1, 4       ; erase (XOR)
+
+    ld v4, v0           ; left wall?
+    se v4, 0
+    jp chk_right
+    ld v2, 1
+chk_right:
+    ld v4, v0           ; right wall?
+    se v4, 56
+    jp x_ok
+    ld v2, 255
+x_ok:
+    ld v4, v1           ; ceiling?
+    se v4, 0
+    jp chk_floor
+    ld v3, 1
+chk_floor:
+    ld v4, v1           ; floor?
+    se v4, 28
+    jp y_ok
+    ld v3, 255
+y_ok:
+    add v0, v2
+    add v1, v3
+    drw v0, v1, 4
+    jp loop
+
+ball:
+    .byte %00111100
+    .byte %01100110
+    .byte %01100110
+    .byte %00111100

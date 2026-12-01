@@ -1,0 +1,129 @@
+; ── SIGNAL STORM ────────────────────────────────────────────
+; The CHIPWAVE landing-page attract demo. Three sprites, four
+; walls, perpetual motion. Written for CHIPWAVE in 2026.
+.org 0x200
+start:
+    cls
+    ld v0, 8            ; ball 1 x
+    ld v1, 6            ; ball 1 y
+    ld v2, 1            ; dx
+    ld v3, 1            ; dy
+    ld v4, 30           ; ball 2 x
+    ld v5, 20           ; ball 2 y
+    ld v6, 255          ; dx = -1
+    ld v7, 1            ; dy
+    ld v8, 20           ; ball 3 x
+    ld v9, 2            ; ball 3 y
+    ld vA, 1            ; dx
+    ld vB, 255          ; dy = -1
+
+loop:
+    ld vC, 1
+    ld dt, vC           ; 60 Hz pacing
+pace:
+    ld vC, dt
+    se vC, 0
+    jp pace
+
+    ; ---- ball 1 (8x8 ring) ----
+    ld i, ring
+    drw v0, v1, 8       ; erase
+    ld vC, v0
+    se vC, 0
+    jp b1r
+    ld v2, 1
+b1r:
+    ld vC, v0
+    se vC, 56
+    jp b1x
+    ld v2, 255
+b1x:
+    ld vC, v1
+    se vC, 0
+    jp b1f
+    ld v3, 1
+b1f:
+    ld vC, v1
+    se vC, 24
+    jp b1m
+    ld v3, 255
+b1m:
+    add v0, v2
+    add v1, v3
+    drw v0, v1, 8
+
+    ; ---- ball 2 (8x4 lozenge) ----
+    ld i, lozenge
+    drw v4, v5, 4
+    ld vC, v4
+    se vC, 0
+    jp b2r
+    ld v6, 1
+b2r:
+    ld vC, v4
+    se vC, 56
+    jp b2x
+    ld v6, 255
+b2x:
+    ld vC, v5
+    se vC, 0
+    jp b2f
+    ld v7, 1
+b2f:
+    ld vC, v5
+    se vC, 28
+    jp b2m
+    ld v7, 255
+b2m:
+    add v4, v6
+    add v5, v7
+    drw v4, v5, 4
+
+    ; ---- ball 3 (4x4 dot) ----
+    ld i, dot
+    drw v8, v9, 4
+    ld vC, v8
+    se vC, 0
+    jp b3r
+    ld vA, 1
+b3r:
+    ld vC, v8
+    se vC, 60
+    jp b3x
+    ld vA, 255
+b3x:
+    ld vC, v9
+    se vC, 0
+    jp b3f
+    ld vB, 1
+b3f:
+    ld vC, v9
+    se vC, 28
+    jp b3m
+    ld vB, 255
+b3m:
+    add v8, vA
+    add v9, vB
+    drw v8, v9, 4
+
+    jp loop
+
+ring:
+    .byte %00111100
+    .byte %01100110
+    .byte %01000010
+    .byte %01000010
+    .byte %01000010
+    .byte %01000010
+    .byte %01100110
+    .byte %00111100
+lozenge:
+    .byte %01100000
+    .byte %10010000
+    .byte %10010000
+    .byte %01100000
+dot:
+    .byte %01100000
+    .byte %11110000
+    .byte %11110000
+    .byte %01100000

@@ -1,0 +1,338 @@
+; ── CROSSCHECK ──────────────────────────────────────────────
+; The machine tests itself. Eleven opcode-family checks run on
+; the real VM; each passing test lights a block on the progress
+; bar. All eleven pass → "PASS" + memory flag 0x500 = 1.
+; Written for CHIPWAVE in 2026. Runs correctly under BOTH the
+; VIP-1977 and Modern compatibility profiles (only profile-
+; independent constructs are used: same-register shifts, I
+; reloaded between memory transfers).
+.org 0x200
+start:
+    cls
+    ld v5, 0                    ; test index (for result storage)
+
+; ── test 0: ADD (register form) with carry ─────────────
+    ld v0, 255
+    ld v1, 2
+    add v0, v1                 ; 8XY4: v0 = 1, VF = 1
+    ld v1, 1
+    se v0, v1                   ; v0 == 1?
+    jp fail0
+    se vf, 1                    ; carry set?
+    jp fail0
+    ld v0, 1
+    ld i, 0x510
+    ld [i], v0
+    ld vC, 2
+    ld vD, 24
+    drw vC, vD, 2
+    jp t1
+fail0:
+    ld v0, 0
+    ld i, 0x510
+    ld [i], v0
+t1:
+    ; ── test 1: ADD without carry ─────────────────────
+    ld v0, 10
+    add v0, 11
+    ld v1, 21
+    se v0, v1
+    jp fail1
+    se vf, 0
+    jp fail1
+    ld v0, 1
+    ld i, 0x511
+    ld [i], v0
+    ld vC, 7
+    ld vD, 24
+    drw vC, vD, 2
+    jp t2
+fail1:
+    ld v0, 0
+    ld i, 0x511
+    ld [i], v0
+t2:
+    ; ── test 2: SUB with borrow ───────────────────────
+    ld v0, 3
+    ld v1, 5
+    sub v0, v1
+    ld v1, 254
+    se v0, v1                   ; 3 - 5 = 0xFE
+    jp fail2
+    se vf, 0                    ; borrow happened
+    jp fail2
+    ld v0, 1
+    ld i, 0x512
+    ld [i], v0
+    ld vC, 12
+    ld vD, 24
+    drw vC, vD, 2
+    jp t3
+fail2:
+    ld v0, 0
+    ld i, 0x512
+    ld [i], v0
+t3:
+    ; ── test 3: SUBN reversed subtract ────────────────
+    ld v0, 3
+    ld v1, 5
+    subn v0, v1                 ; v0 = v1 - v0 = 5 - 3 = 2
+    ld v1, 2
+    se v0, v1
+    jp fail3
+    se vf, 1                    ; no borrow
+    jp fail3
+    ld v0, 1
+    ld i, 0x513
+    ld [i], v0
+    ld vC, 17
+    ld vD, 24
+    drw vC, vD, 2
+    jp t4
+fail3:
+    ld v0, 0
+    ld i, 0x513
+    ld [i], v0
+t4:
+    ; ── test 4: SHL same register (profile-safe) ──────
+    ld v0, 64
+    shl v0, v0
+    ld v1, 128
+    se v0, v1
+    jp fail4
+    se vf, 0                    ; MSB was 0
+    jp fail4
+    ld v0, 1
+    ld i, 0x514
+    ld [i], v0
+    ld vC, 22
+    ld vD, 24
+    drw vC, vD, 2
+    jp t5
+fail4:
+    ld v0, 0
+    ld i, 0x514
+    ld [i], v0
+t5:
+    ; ── test 5: SHR same register (profile-safe) ──────
+    ld v0, 3
+    shr v0, v0
+    ld v1, 1
+    se v0, v1
+    jp fail5
+    se vf, 1                    ; dropped bit was 1
+    jp fail5
+    ld v0, 1
+    ld i, 0x515
+    ld [i], v0
+    ld vC, 27
+    ld vD, 24
+    drw vC, vD, 2
+    jp t6
+fail5:
+    ld v0, 0
+    ld i, 0x515
+    ld [i], v0
+t6:
+    ; ── test 6: BCD ───────────────────────────────────
+    ld v0, 187
+    ld i, 0x520
+    ld b, v0
+    ld i, 0x520
+    ld v0, [i]
+    se v0, 1                    ; hundreds
+    jp fail6
+    ld i, 0x521
+    ld v0, [i]
+    se v0, 8                    ; tens
+    jp fail6
+    ld i, 0x522
+    ld v0, [i]
+    se v0, 7                    ; ones
+    jp fail6
+    ld v0, 1
+    ld i, 0x516
+    ld [i], v0
+    ld vC, 32
+    ld vD, 24
+    drw vC, vD, 2
+    jp t7
+fail6:
+    ld v0, 0
+    ld i, 0x516
+    ld [i], v0
+t7:
+    ; ── test 7: FX55 / FX65 round-trip ────────────────
+    ld v0, 17
+    ld v1, 34
+    ld v2, 51
+    ld i, 0x530
+    ld [i], v2                  ; stores v0..v2 at 0x530..0x532
+    ld v0, 0
+    ld v1, 0
+    ld v2, 0
+    ld i, 0x530                 ; reload I (profile-independent)
+    ld v2, [i]                  ; loads v0..v2 back
+    ld v3, 17
+    se v0, v3
+    jp fail7
+    ld v3, 34
+    se v1, v3
+    jp fail7
+    ld v3, 51
+    se v2, v3
+    jp fail7
+    ld v0, 1
+    ld i, 0x517
+    ld [i], v0
+    ld vC, 37
+    ld vD, 24
+    drw vC, vD, 2
+    jp t8
+fail7:
+    ld v0, 0
+    ld i, 0x517
+    ld [i], v0
+t8:
+    ; ── test 8: draw + collision flag ─────────────────
+    ld i, bar_spr
+    ld v0, 40
+    ld v1, 8
+    drw v0, v1, 1
+    se vf, 0                    ; drawing on empty space → no collision
+    jp fail8
+    drw v0, v1, 1               ; draw again → erases, collision
+    se vf, 1
+    jp fail8
+    ld v0, 1
+    ld i, 0x518
+    ld [i], v0
+    ld vC, 42
+    ld vD, 24
+    drw vC, vD, 2
+    jp t9
+fail8:
+    ld v0, 0
+    ld i, 0x518
+    ld [i], v0
+t9:
+    ; ── test 9: CALL / RET ────────────────────────────
+    ld v0, 0
+    call sub9
+    se v0, 1
+    jp fail9
+    ld v0, 1
+    ld i, 0x519
+    ld [i], v0
+    ld vC, 47
+    ld vD, 24
+    drw vC, vD, 2
+    jp t10
+fail9:
+    ld v0, 0
+    ld i, 0x519
+    ld [i], v0
+t10:
+    ; ── test 10: RND masking ──────────────────────────
+    ld v3, 0                    ; max seen
+    ld v7, 32                   ; samples
+r10:
+    rnd v0, 3
+    ld v4, v0
+    sub v4, v3                  ; v4 = sample - max; VF=1 if sample >= max
+    se vf, 0
+    ld v3, v0                   ; sample >= max → new max
+    add v7, 255
+    se v7, 0
+    jp r10
+    ld v4, 3
+    sub v4, v3                  ; VF = 1 iff max <= 3
+    ld v4, 1
+    se vf, v4
+    jp fail10
+    ld v0, 1
+    ld i, 0x51a
+    ld [i], v0
+    ld vC, 52
+    ld vD, 24
+    drw vC, vD, 2
+    jp verdict
+fail10:
+    ld v0, 0
+    ld i, 0x51a
+    ld [i], v0
+
+; ── verdict: sum the eleven results ─────────────────────
+; (I is recomputed from the base every iteration, so this loop
+;  is identical under both memory-transfer quirks.)
+verdict:
+    ld v6, 0
+    ld v7, 11                   ; remaining
+    ld v8, 0                    ; index
+sum_loop:
+    ld i, 0x510
+    add i, v8
+    ld v0, [i]                  ; single byte into v0
+    add v6, v0
+    ld v4, 1
+    add i, v4                   ; (harmless; I is rebuilt next pass)
+    add v8, v4                  ; index++
+    add v7, 255
+    se v7, 0
+    jp sum_loop
+    ld v7, 11
+    se v6, v7                   ; all eleven passed?
+    jp all_fail
+
+    ; ── PASS ──
+    ld v0, 1
+    ld i, 0x500
+    ld [i], v0
+    ld i, ltr_p
+    ld vC, 14
+    ld vD, 10
+    drw vC, vD, 5
+    ld i, ltr_a
+    ld vC, 23
+    drw vC, vD, 5
+    ld i, ltr_s
+    ld vC, 32
+    drw vC, vD, 5
+    ld i, ltr_s
+    ld vC, 41
+    drw vC, vD, 5
+    ld vE, 12
+    ld st, vE
+hang:
+    jp hang
+
+all_fail:
+    ld v0, 0
+    ld i, 0x500
+    ld [i], v0
+    ld i, dead_spr
+    ld vC, 28
+    ld vD, 10
+    drw vC, vD, 8
+    ld vC, 36
+    drw vC, vD, 8
+    jp hang
+
+sub9:
+    add v0, 1
+    ret
+
+    ; ================= data =================
+bar_spr:
+    .byte 0xFF
+block_spr:
+    .byte 0xF0, 0xF0
+ltr_p:
+    .byte %11110000, %10001000, %11110000, %10000000, %10000000
+ltr_a:
+    .byte %01110000, %10001000, %11111000, %10001000, %10001000
+ltr_s:
+    .byte %01110000, %10000000, %01110000, %00010000, %01110000
+dead_spr:
+    .byte %11000011, %01100110, %00111100, %00011000
+    .byte %00011000, %00111100, %01100110, %11000011

@@ -1,0 +1,27 @@
+; ── MAZE WALKER ─────────────────────────────────────────────
+; The 1977 screensaver algorithm, CHIPWAVE edition: draw a
+; 1-px wall piece, randomly step right or down, wrap forever.
+; Mazes appear out of nothing. Written for CHIPWAVE in 2026.
+.org 0x200
+start:
+    cls
+    ld v0, 0            ; x
+    ld v1, 0            ; y
+loop:
+    ld i, wall
+    drw v0, v1, 4
+    rnd v2, 1           ; 0 -> right, 1 -> down
+    se v2, 0
+    jp step_down
+    add v0, 4
+    ld v3, 63
+    and v0, v3          ; wrap x
+    jp loop
+step_down:
+    add v1, 4
+    ld v3, 31
+    and v1, v3          ; wrap y
+    jp loop
+
+wall:
+    .byte 0x80, 0x80, 0x80, 0x80

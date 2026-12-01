@@ -1,0 +1,550 @@
+; ── BREAKOUT '26 ─────────────────────────────────────────────
+; The 1976 formula on a 64x32 tube. Four rows of eight bricks
+; tracked in a memory bitmap, angle control off the paddle
+; edges, three lives, randomised serves, and a faster ball for
+; every wall you clear. Written for CHIPWAVE in 2026.
+;
+;   bricks   4 rows x 8 cols, brick 8x2, rows at y = 1,4,7,10
+;            alive map: 32 bytes at 0x600 (row*8 + col)
+;   paddle   12 wide at y=29, keys 4 (Q) left / 6 (E) right
+;   memory   0x600-0x61F  brick alive map  (above the program image)
+;            0x640        ball frame parity (0/1)
+;            0x641        fast-ball flag (set once a wall clears)
+;            0x700        BCD score buffer
+;            0x720        lives digit
+;   regs     v0  memory I/O only
+;            v1  ball x       v2  ball y
+;            v3  dx           v4  dy          (each 1 or 255)
+;            v5  score        v6  lives
+;            v7  parity temp  v8  paddle x
+;            v9  bricks left  vA  row         vB  col
+;            vC, vD  draw coords / scratch    vE  temp/beep
+.org 0x200
+start:
+    ; ================= title =================
+title:
+    cls
+    ld i, ltr_b
+    ld vC, 0
+    ld vD, 6
+    drw vC, vD, 5
+    ld i, ltr_r
+    ld vC, 8
+    drw vC, vD, 5
+    ld i, ltr_e
+    ld vC, 16
+    drw vC, vD, 5
+    ld i, ltr_a
+    ld vC, 24
+    drw vC, vD, 5
+    ld i, ltr_k
+    ld vC, 32
+    drw vC, vD, 5
+    ld i, ltr_o
+    ld vC, 40
+    drw vC, vD, 5
+    ld i, ltr_u
+    ld vC, 48
+    drw vC, vD, 5
+    ld i, ltr_t
+    ld vC, 56
+    drw vC, vD, 5
+
+title_loop:
+    call toggle_prompt          ; blink the "4 6" hint
+    ld v2, 20
+    ld dt, v2
+    call poll_wait
+    se vE, 0
+    jp game_init
+    call toggle_prompt
+    ld v2, 20
+    ld dt, v2
+    call poll_wait
+    se vE, 0
+    jp game_init
+    jp title_loop
+
+    ; ================= game =================
+game_init:
+    cls
+    ld v5, 0                    ; score (bricks)
+    ld v6, 3                    ; lives
+    ld v8, 26                   ; paddle x
+    ld v9, 32                   ; bricks left
+    ld v0, 0
+    ld i, 0x640                 ; parity = 0
+    ld [i], v0
+    ld i, 0x641                 ; fast = 0
+    ld [i], v0
+    call draw_wall
+    call toggle_paddle
+    ld v0, v6
+    ld i, 0x720                 ; lives digit, drawn once (screen is blank)
+    ld [i], v0
+    ld f, v0
+    ld vC, 0
+    ld vD, 0
+    drw vC, vD, 5
+    ld v4, 0
+    ld i, 0x700                 ; score "00", drawn once
+    ld b, v4
+    call draw_score_digits
+    call serve
+
+main:
+    ; ---- pace: one iteration per 60 Hz frame ----
+    ld vE, 1
+    ld dt, vE
+    pace:
+    ld vE, dt
+    se vE, 0
+    jp pace
+
+    ; ---- input: paddle left (key 4) ----
+    ld vE, 4
+    skp vE
+    jp try_right
+    ld vE, v8
+    ld vD, 2
+    sub vE, vD                  ; v8-2; VF=1 iff paddle x >= 2
+    ld vE, 1
+    se vf, vE
+    jp pad_moved_left
+    call toggle_paddle
+    add v8, 254                 ; x -= 2
+    call toggle_paddle
+pad_moved_left:
+
+try_right:
+    ; ---- input: paddle right (key 6) ----
+    ld vE, 6
+    skp vE
+    jp ball_phase
+    ld vE, 52
+    sub vE, v8                  ; VF=1 iff 52 >= paddle x
+    ld vE, 1
+    se vf, vE
+    jp pad_moved_right
+    call toggle_paddle
+    add v8, 2
+    call toggle_paddle
+pad_moved_right:
+
+ball_phase:
+    ; ---- ball moves every frame once fast, else every other ----
+    ld i, 0x640                 ; toggle parity → v0
+    ld v0, [i]
+    ld vE, 1
+    xor v0, vE
+    ld [i], v0
+    ld v7, v0                   ; v7 = parity
+    ld i, 0x641
+    ld v0, [i]
+    ld vE, v0                   ; vE = fast
+    or v7, vE                   ; v7 = parity | fast
+    ld vE, 0
+    se v7, vE
+    jp move_ball
+    jp main
+
+move_ball:
+    ; erase the ball
+    ld i, ball_spr
+    drw v1, v2, 2
+
+    ; move
+    add v1, v3
+    add v2, v4
+
+    ; left wall (x wrapped to 255)
+    ld vE, 255
+    se v1, vE
+    jp chk_right_wall
+    ld v3, 1
+chk_right_wall:
+    ld vE, 62
+    se v1, vE
+    jp chk_ceiling
+    ld v3, 255
+chk_ceiling:
+    ld vE, 255
+    se v2, vE
+    jp chk_bricks
+    ld v4, 1
+
+    ; ---- brick collision (probe row by travel direction) ----
+chk_bricks:
+    ; the rising ball leads with its top pixel, the falling ball
+    ; with its bottom pixel (the ball is 2 tall)
+    ld vE, v2
+    ld vD, 1
+    se v4, vD                   ; dy == 1 (falling) → probe y+1
+    jp br_row
+    add vE, 1
+br_row:
+    ld vD, 0
+    sne vE, vD                  ; probe row == 0 → nothing up there
+    jp chk_paddle
+    ld vD, 11
+    sub vD, vE                  ; VF=1 iff probe row <= 11
+    ld vD, 1
+    se vf, vD
+    jp chk_paddle
+
+    ; row = (probe-1)/3 via repeated subtraction → vA
+    ld vA, vE
+    add vA, 255
+    ld vB, 0
+    ld vE, 3
+row_loop:
+    ld vC, vA
+    sub vC, vE                  ; vA-3; VF=1 iff vA >= 3
+    ld vD, 1
+    se vf, vD
+    jp row_done
+    ld vA, vC
+    add vB, 1
+    jp row_loop
+row_done:
+
+    ; probe the ball's left pixel column (x/8 → vB)
+    ld v7, vB                   ; remember row in v7
+    ld vB, v1
+    shr vB, vB
+    shr vB, vB
+    shr vB, vB
+    ld vA, v7
+    call brick_probe            ; vE = 1 if a brick was killed
+    se vE, 0
+    jp brick_hit
+    ; probe the right pixel column ((x+1)/8) if it differs
+    ld v7, vB                   ; v7 = col1
+    ld vB, v1
+    add vB, 1
+    shr vB, vB
+    shr vB, vB
+    shr vB, vB                  ; vB = col2 (row still in vA)
+    ld vC, vB
+    sub vC, v7                  ; vC = col2 - col1
+    ld vD, 0
+    sne vC, vD                  ; different columns → probe
+    jp chk_paddle
+    call brick_probe
+    se vE, 0
+    jp brick_hit
+    jp chk_paddle
+
+brick_hit:
+    ; bounce vertically (dy = -dy)
+    ld vE, 0
+    sub vE, v4
+    ld v4, vE
+    call redraw_score
+    ; wall cleared?
+    ld vE, 0
+    se v9, vE
+    jp chk_paddle
+    ld vE, 30
+    ld st, vE                   ; fanfare
+    ld v9, 32
+    call draw_wall
+    ld v0, 1
+    ld i, 0x641                 ; fast ball from now on
+    ld [i], v0
+
+    ; ---- paddle bounce (falling and at paddle row) ----
+chk_paddle:
+    ld vE, 1
+    se v4, vE                   ; falling?
+    jp chk_floor
+    ld vE, 28
+    se v2, vE                   ; y == 28 (paddle top minus one)?
+    jp chk_floor
+    ; x within [paddle-1, paddle+12]?
+    ld vE, v8
+    add vE, 255                 ; paddle x - 1
+    ld vC, v1
+    sub vC, vE                  ; x-(px-1); VF=1 iff x >= px-1
+    ld vD, 1
+    se vf, vD
+    jp chk_floor
+    ld vE, v8
+    add vE, 12
+    sub vE, v1                  ; VF=1 iff px+12 >= x
+    ld vD, 1
+    se vf, vD
+    jp chk_floor
+    ; bounce: dy up, dx set by where it struck (vC = x-px+1, 0..13)
+    ld v4, 255
+    ld vE, 6
+    sub vE, vC                  ; VF=1 iff vC <= 6 (left third)
+    ld vD, 1
+    se vf, vD
+    jp paddle_right_third
+    ld v3, 255
+    jp chk_floor
+paddle_right_third:
+    ld vE, 7
+    sub vE, vC                  ; VF=1 iff vC <= 7 → middle keeps dx
+    ld vD, 1
+    sne vf, vD
+    jp chk_floor
+    ld v3, 1
+
+    ; ---- floor: ball lost ----
+chk_floor:
+    ld vE, 29
+    sub vE, v2                  ; VF=1 iff 29 >= y (still in play)
+    ld vD, 1
+    se vf, vD
+    jp lose_life
+
+    ; draw the ball and loop
+    ld i, ball_spr
+    drw v1, v2, 2
+    jp main
+
+    ; ================= lives / serve =================
+lose_life:
+    ld vE, 40
+    ld st, vE
+    ld v0, v6
+    add v0, 255
+    ld v6, v0
+    se v6, 0
+    jp life_left
+    jp game_over
+life_left:
+    call redraw_lives
+    call serve
+    jp main
+
+; Place the ball above the paddle with a random direction. The
+; old ball is already erased (it never gets redrawn once lost).
+serve:
+    ld vC, v8
+    add vC, 5
+    ld v1, vC                   ; ball x on the paddle
+    ld v2, 25
+    ld v4, 255                  ; dy up
+    rnd v3, 1                   ; dx: 0 → left, 1 → right
+    ld vE, 0
+    sne v3, vE
+    ld v3, 255
+    ld i, ball_spr
+    drw v1, v2, 2
+    ret
+
+game_over:
+    ld i, dead_spr
+    ld vC, 28
+    ld vD, 12
+    drw vC, vD, 8
+    ld vC, 36
+    drw vC, vD, 8
+    ld v0, k                    ; any fresh key press restarts
+    jp start
+
+    ; ================= subroutines =================
+
+; vE = 1 if key 4 or 6 is pressed; vE = 0 when the timer runs out.
+poll_wait:
+    ld v0, dt
+    se v0, 0
+    jp pw_keys
+    ld vE, 0
+    ret
+pw_keys:
+    ld vE, 4
+    skp vE
+    jp pw6
+    ld vE, 1
+    ret
+pw6:
+    ld vE, 6
+    skp vE
+    jp poll_wait
+    ld vE, 1
+    ret
+
+; XOR the "4 6" hint digits under the title.
+toggle_prompt:
+    ld v0, 4
+    ld f, v0
+    ld vC, 26
+    ld vD, 22
+    drw vC, vD, 5
+    ld v0, 6
+    ld f, v0
+    ld vC, 31
+    drw vC, vD, 5
+    ret
+
+; Draw all 32 bricks and mark them alive.
+draw_wall:
+    ld vA, 0
+dw_row:
+    ld vB, 0
+dw_col:
+    ld vC, vB
+    shl vC, vC
+    shl vC, vC
+    shl vC, vC                  ; col * 8
+    ld vD, vA
+    add vD, vA
+    add vD, vA
+    add vD, 1                   ; row * 3 + 1
+    ld i, brick_spr
+    drw vC, vD, 2
+    ; alive[row*8+col] = 1
+    ld vD, vA
+    shl vD, vD
+    shl vD, vD
+    shl vD, vD
+    add vD, vB
+    ld i, 0x600
+    add i, vD
+    ld v0, 1
+    ld [i], v0
+    add vB, 1
+    ld vE, 8
+    sne vB, vE
+    jp dw_row_end
+    jp dw_col
+dw_row_end:
+    add vA, 1
+    ld vE, 4
+    sne vA, vE
+    jp dw_done
+    jp dw_row
+dw_done:
+    ret
+
+; Probe the brick at (row vA, col vB): if alive, kill it, erase
+; it, count it, beep. vE = 1 if a brick was killed.
+brick_probe:
+    ld vE, 0
+    ld vD, vA
+    shl vD, vD
+    shl vD, vD
+    shl vD, vD
+    add vD, vB                  ; vD = row*8+col
+    ld i, 0x600
+    add i, vD
+    ld v0, [i]
+    se v0, 0
+    jp bp_alive
+    ret
+bp_alive:
+    ld v0, 0
+    ld i, 0x600
+    add i, vD
+    ld [i], v0
+    ; erase the brick on screen
+    ld vC, vB
+    shl vC, vC
+    shl vC, vC
+    shl vC, vC
+    ld vD, vA
+    add vD, vA
+    add vD, vA
+    add vD, 1
+    ld i, brick_spr
+    drw vC, vD, 2
+    add v5, 1                   ; score
+    add v9, 255                 ; bricks left
+    ld vE, 2
+    ld st, vE
+    ld vE, 1
+    ret
+
+; XOR the 12-wide paddle (8 + 4 sprites) at (v8, 29).
+toggle_paddle:
+    ld i, pad8_spr
+    ld vC, v8
+    ld vD, 29
+    drw vC, vD, 2
+    ld i, pad4_spr
+    add vC, 8
+    drw vC, vD, 2
+    ret
+
+; Lives (v6) as a single digit, top-left: erase old, draw new.
+redraw_lives:
+    ld i, 0x720
+    ld v0, [i]
+    ld f, v0
+    ld vC, 0
+    ld vD, 0
+    drw vC, vD, 5               ; erase the old digit
+    ld v0, v6
+    ld [i], v0
+    ld f, v0
+    drw vC, vD, 5               ; draw the new digit
+    ret
+
+; Score (v5) as two digits, top-right.
+redraw_score:
+    call erase_score_digits
+    ld i, 0x700
+    ld b, v5
+    call draw_score_digits
+    ret
+
+erase_score_digits:
+    ld i, 0x701
+    ld v0, [i]
+    ld f, v0
+    ld vC, 54
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x702
+    ld v0, [i]
+    ld f, v0
+    ld vC, 58
+    drw vC, vD, 5
+    ret
+
+draw_score_digits:
+    ld i, 0x701
+    ld v0, [i]
+    ld f, v0
+    ld vC, 54
+    ld vD, 0
+    drw vC, vD, 5
+    ld i, 0x702
+    ld v0, [i]
+    ld f, v0
+    ld vC, 58
+    drw vC, vD, 5
+    ret
+
+    ; ================= data =================
+brick_spr:
+    .byte 0xFF, 0xFF
+ball_spr:
+    .byte 0xC0, 0xC0
+pad8_spr:
+    .byte 0xFF, 0xFF
+pad4_spr:
+    .byte 0xF0, 0xF0
+dead_spr:
+    .byte %11000011, %01100110, %00111100, %00011000
+    .byte %00011000, %00111100, %01100110, %11000011
+ltr_b:
+    .byte %11110000, %10001000, %11110000, %10001000, %11110000
+ltr_r:
+    .byte %11110000, %10001000, %11110000, %10010000, %10001000
+ltr_e:
+    .byte %11111000, %10000000, %11110000, %10000000, %11111000
+ltr_a:
+    .byte %01110000, %10001000, %11111000, %10001000, %10001000
+ltr_k:
+    .byte %10001000, %10010000, %11100000, %10010000, %10001000
+ltr_o:
+    .byte %01110000, %10001000, %10001000, %10001000, %01110000
+ltr_u:
+    .byte %10001000, %10001000, %10001000, %10001000, %01110000
+ltr_t:
+    .byte %11111000, %00100000, %00100000, %00100000, %00100000
