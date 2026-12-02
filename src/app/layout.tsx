@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     "An interactive playground for a machine that existed long before the modern web. A real CHIP-8 virtual machine, built from scratch: play it in the Arcade, watch it think in the Lab, and write software for it in the Forge.",
   keywords: ["CHIP-8", "emulator", "CHIPWAVE", "debugger", "assembler", "retro computing", "COSMAC VIP", "1977"],
   authors: [{ name: "CHIPWAVE" }],
-  icons: { icon: "/logo.svg" },
+  icons: { icon: "/icon.svg" },
   openGraph: {
     title: "CHIPWAVE — CHIP-8 STUDIO",
     description: "A computer within a computer. A real CHIP-8 VM, built from scratch.",
