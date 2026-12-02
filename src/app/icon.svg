@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>CHIPWAVE</title>
+  <rect width="64" height="64" rx="14" fill="#0A0B10"/>
+  <rect x="12" y="12" width="40" height="40" rx="6" fill="#101218" stroke="#C8FF3E" stroke-width="2.5"/>
+  <g stroke="#C8FF3E" stroke-width="2.5" stroke-linecap="round">
+    <path d="M21 6v6M32 6v6M43 6v6M21 52v6M32 52v6M43 52v6"/>
+    <path d="M6 21h6M6 32h6M6 43h6M52 21h6M52 32h6M52 43h6"/>
+  </g>
+  <path d="M19 25h6v-6h6v12h6v-6h8v20h-8v-6h-6v6h-6v-6h-6z" fill="#C8FF3E"/>
+  <path d="M22 32h3v3h-3zM39 35h3v3h-3z" fill="#0A0B10"/>
+</svg>
